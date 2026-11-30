@@ -1,4 +1,4 @@
-"""fastText 分阶段实验，支持保存和续跑。"""
+"""Run fastText experiments in stages and resume from saved results."""
 from __future__ import annotations
 
 import argparse
@@ -31,19 +31,19 @@ def train_quality_classifier(training_data_path, validation_data_path, model_out
     params = dict(DEFAULT_PARAMS, epoch=epoch, **hyperparameters)
     unknown = params.keys() - DEFAULT_PARAMS.keys()
     if unknown:
-        raise ValueError(f'未知参数: {sorted(unknown)}')
+        raise ValueError(f'Unknown training parameters: {sorted(unknown)}')
     # 本机 fastText 0.9.3 需至少 12 个线程，避免部分权重未初始化。
     if params['thread'] < 12:
-        raise ValueError('当前 fastText 构建请使用至少 12 个线程,避免未初始化权重')
+        raise ValueError('This fastText build requires at least 12 threads to avoid uninitialized weights')
     started = time.monotonic()
     model = fasttext.train_supervised(input=str(training_data_path), verbose=0, **params)
     train_seconds = time.monotonic() - started
     ntrain, train_accuracy, _ = model.test(str(training_data_path))
     nvalid, valid_accuracy, _ = model.test(str(validation_data_path))
     if not ntrain or not nvalid or not all(math.isfinite(x) for x in (train_accuracy, valid_accuracy)):
-        raise ValueError('评估样本为空或准确率不是有限数值')
+        raise ValueError('Evaluation requires nonempty datasets and finite accuracy values')
     if set(model.get_labels()) != {'__label__wiki', '__label__cc'}:
-        raise ValueError('模型标签必须为 wiki 和 cc')
+        raise ValueError('Expected model labels __label__wiki and __label__cc')
     output = Path(model_output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix('.bin.tmp')
@@ -66,10 +66,10 @@ def inspect_dataset(path):
             digest.update(line)
             fields = line.decode('utf-8').split(maxsplit=1)
             if len(fields) != 2 or fields[0] not in ('__label__wiki', '__label__cc') or not fields[1].strip():
-                raise ValueError(f'数据格式错误: {path}:{number}')
+                raise ValueError(f'Invalid dataset format: {path}:{number}')
             counts[fields[0]] += 1
     if set(counts) != {'__label__wiki', '__label__cc'}:
-        raise ValueError(f'数据必须包含 wiki 和 cc 两类: {path}')
+        raise ValueError(f'Dataset must contain both wiki and cc examples: {path}')
     return dict(path=str(path), sha256=digest.hexdigest(), examples=sum(counts.values()), labels=dict(counts))
 
 
@@ -92,7 +92,7 @@ class ExperimentRunner:
         self.valid = Path(validation_data_path).resolve()
         self.output = Path(output_dir).resolve()
         if max_experiments is not None and max_experiments < 1:
-            raise ValueError('max_experiments 必须为正数')
+            raise ValueError('max_experiments must be positive')
         self.limit = max_experiments
         self.retry_failed = retry_failed
         self.started = 0
@@ -107,19 +107,19 @@ class ExperimentRunner:
             manifest = dict(format_version=1, fasttext_version=version('fasttext'),
                             train=inspect_dataset(self.train), valid=inspect_dataset(self.valid))
             if manifest['train']['sha256'] == manifest['valid']['sha256']:
-                raise ValueError('训练和验证数据不能是相同内容')
+                raise ValueError('Training and validation datasets must have different contents')
             manifest_path = self.output / 'experiment_manifest.json'
             if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
-                raise ValueError('数据或 fastText 版本与已有实验不一致,请使用新的 --output-dir')
+                raise ValueError('The dataset or fastText version differs from the saved experiments. Use a new --output-dir.')
             if not manifest_path.exists() and any((self.output / 'records').glob('*.json')):
-                raise ValueError('已有结果但缺少数据清单,请使用新的 --output-dir')
+                raise ValueError('Found experiment results without a dataset manifest. Use a new --output-dir.')
             atomic_json(manifest_path, manifest)
             self.manifest = manifest
             for path in sorted((self.output / 'records').glob('*.json')):
                 r = json.loads(path.read_text())
                 model = Path(r['model_path'])
                 if r['status'] == 'success' and (not model.is_file() or digest_file(model) != r['model_sha256']):
-                    print(f'[重跑] 模型缺失或损坏: {r["experiment_id"]}', flush=True)
+                    print(f'[retry] Missing or corrupt model for experiment {r["experiment_id"]}', flush=True)
                     continue
                 self.records[r['experiment_id']] = r
             self.write_summary()
@@ -151,12 +151,12 @@ class ExperimentRunner:
             metrics = train_quality_classifier(self.train, self.valid, model_path, **params)
             if (metrics['train_examples'] != self.manifest['train']['examples'] or
                     metrics['valid_examples'] != self.manifest['valid']['examples']):
-                raise ValueError('评估样本数与数据清单不一致')
+                raise ValueError('Evaluation example counts differ from the dataset manifest')
             record.update(metrics, status='success', model_sha256=digest_file(model_path))
             print(f'  train={metrics["train_accuracy"]:.2%} valid={metrics["valid_accuracy"]:.2%}', flush=True)
         except Exception as error:
             record.update(status='failed', error=f'{type(error).__name__}: {error}')
-            print(f'  [失败,继续下一组] {record["error"]}', flush=True)
+            print(f'  [failed] Continuing to the next experiment. Error: {record["error"]}', flush=True)
         atomic_json(self.output / 'records' / f'{experiment_id}.json', record)
         self.records[experiment_id] = record
         self.write_summary()
@@ -187,9 +187,9 @@ def run_batch(training_data_path, validation_data_path, output_dir, *, mode='sea
               retry_failed=False):
     """按验证结果分阶段搜索，默认最多 32 个配置。"""
     if mode not in ('baseline', 'epochs', 'search'):
-        raise ValueError(f'未知模式: {mode}')
+        raise ValueError(f'Unknown experiment mode: {mode}')
     if not epochs or not learning_rates or any(e < 1 for e in epochs) or any(lr <= 0 for lr in learning_rates):
-        raise ValueError('训练轮数和学习率列表必须非空且为正数')
+        raise ValueError('Epoch and learning rate lists must each contain at least one value, and all values must be positive')
     base = dict(DEFAULT_PARAMS, **(base_params or {}))
     with ExperimentRunner(training_data_path, validation_data_path, output_dir, max_experiments, retry_failed) as runner:
         complete = True
@@ -198,7 +198,7 @@ def run_batch(training_data_path, validation_data_path, output_dir, *, mode='sea
             records = [runner.run(p, name) for p in configurations]
             ranked = rank_results(records)
             if not ranked:
-                raise RuntimeError(f'{name} 阶段全部失败,无法继续选择参数')
+                raise RuntimeError(f'All experiments in stage {name} failed. Cannot select parameters for the next stage.')
             return ranked[:2]
 
         try:
@@ -215,39 +215,39 @@ def run_batch(training_data_path, validation_data_path, output_dir, *, mode='sea
                 stage('D_char_features', [dict(top[0]['params'], minn=a, maxn=b) for a, b in ((0, 0), (3, 6))])
         except ExperimentLimitReached:
             complete = False
-            print('[已达到本次上限] 保留结果;重新运行可继续。', flush=True)
+            print('Experiment limit reached. Results saved. Rerun to resume.', flush=True)
         ranked = rank_results(runner.records.values())
         failed = [r for r in runner.records.values() if r['status'] == 'failed']
-        print(f'\n成功 {len(ranked)} 组,失败 {len(failed)} 组,本次运行 {runner.started} 组。')
+        print(f'\nExperiments: {len(ranked)} succeeded, {len(failed)} failed, {runner.started} started this run.')
         if ranked:
             best = ranked[0]
-            print(f'最佳: train={best["train_accuracy"]:.2%} valid={best["valid_accuracy"]:.2%}')
-        print(f'结果: {runner.output / "results.csv"}')
+            print(f'Best accuracy: train={best["train_accuracy"]:.2%} valid={best["valid_accuracy"]:.2%}')
+        print(f'Results: {runner.output / "results.csv"}')
         return dict(complete=complete, results=ranked + failed, best=ranked[0] if ranked else None)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('search', 'epochs', 'baseline'), default='search',
-                        help='search=四阶段搜索（默认）;epochs=仅比较轮数;baseline=单次基线')
+                        help='search: run the four-stage search (default), epochs: compare epoch counts, baseline: run one baseline')
     parser.add_argument('--train', type=Path, default=QUALITY / 'dataset/train.txt')
     parser.add_argument('--valid', type=Path, default=QUALITY / 'dataset/valid.txt')
     parser.add_argument('--output-dir', type=Path, default=QUALITY / 'experiments')
     parser.add_argument('--epochs', type=int, nargs='+', default=[5, 10, 20])
     parser.add_argument('--learning-rates', type=float, nargs='+', default=[0.1, 0.3, 0.5])
     parser.add_argument('--seed', type=int, default=336)
-    parser.add_argument('--max-experiments', type=int, help='本次最多新运行几组,已完成组不计入')
-    parser.add_argument('--retry-failed', action='store_true', help='显式重试已有失败配置;默认跳过并继续未运行配置')
+    parser.add_argument('--max-experiments', type=int, help='Maximum number of experiments to start in this run. Previously completed experiments do not count.')
+    parser.add_argument('--retry-failed', action='store_true', help='Retry previously failed configurations (default: skip them and continue with untried configurations).')
     args = parser.parse_args()
     try:
         report = run_batch(args.train, args.valid, args.output_dir, mode=args.mode,
                            max_experiments=args.max_experiments, base_params={'seed': args.seed},
                            epochs=args.epochs, learning_rates=args.learning_rates, retry_failed=args.retry_failed)
     except KeyboardInterrupt:
-        print('\n已中断;完成的实验已保存,重新运行同一命令即可继续。')
+        print('\nInterrupted. Completed experiments have been saved. Rerun the same command to resume.')
         return 130
     except (OSError, ValueError, RuntimeError) as error:
-        parser.exit(1, f'错误: {error}\n')
+        parser.exit(1, f'Error: {error}\n')
     return int(any(r['status'] == 'failed' for r in report['results']))
 
 if __name__ == '__main__':

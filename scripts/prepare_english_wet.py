@@ -1,4 +1,4 @@
-"""从本地 WET 文件准备英文语料，并回读验证。"""
+"""Build an English corpus from local WET files and verify it by reading it back."""
 import argparse
 from collections import Counter
 from datetime import datetime, timezone

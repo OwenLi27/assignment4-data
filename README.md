@@ -35,6 +35,12 @@ As in previous assignments, we use `uv` to manage dependencies.
 
 ## Downloading data
 
+### 本机第 4 章起点（课程语料的 1/20）
+
+从 `assignment4-data` 目录运行第 4 章的 `filter_data` 时，读取 `local-shared-data/chapter4-1of20/english-wet-data/*.warc.wet.gz`。
+这份自学数据采用 Stanford 春季 2026 下载器在 `CC-MAIN-2026-17` 中抽取的 2,500 个 WET 的前 125 个，筛出英文后合成 32 个分片。验证集使用完整的 `local-shared-data/tokenized_paloma_c4_100_domains_validation.bin`。
+数据随本机保存，来源、恢复与校验方法见[本地数据说明](local-shared-data/chapter4-1of20/README.md)。
+
 ### 本地自学：统一准备入口
 
 在 assignment4-data 目录运行：
@@ -80,7 +86,7 @@ uv run scripts/prepare_raw_data.py --steps wiki --all-wiki-shards
 后续读取语料时只匹配 `english-wet-data/*.warc.wet.gz`，不要将目录中的 JSON 清单当作 WET。
 Wiki URL 清单的实际路径见 `wiki/manifest.json` 的 `url_file` 字段；子集文件名带 `-subset`。
 
-准备到这里即达到第四节的 starting point。引用网页抓取、质量分类训练集构建、模型训练、
+默认配置准备好后，即可用两个 WET 的学习样例开始第四节。引用网页抓取、质量分类训练集构建、模型训练、
 第四节的质量过滤/去重以及 GPT-2 分词不在这个入口中；Paloma 文件只用于验证。
 现有的 `prepare_wiki_references.py`、`prepare_english_wet.py` 等单步脚本仍可独立使用。
 

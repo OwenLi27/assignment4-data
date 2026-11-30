@@ -1,4 +1,4 @@
-"""下载本地基础资源；完整准备入口见 prepare_raw_data.py。"""
+"""Download the base resources. For full data preparation, run prepare_raw_data.py."""
 import argparse
 import gzip
 import hashlib
@@ -90,6 +90,6 @@ def download_offline_files(*, root_path: Path, known_hashes: dict | None = None)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--offline-only", action="store_true", help="兼容旧命令；本脚本仅下载基础资源")
+    parser.add_argument("--offline-only", action="store_true", help="Accepted for compatibility with older commands. This script always downloads only the base resources.")
     parser.parse_args()
     download_offline_files(root_path=Path(__file__).resolve().parents[1] / "local-shared-data")

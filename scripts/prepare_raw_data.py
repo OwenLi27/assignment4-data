@@ -1,4 +1,4 @@
-"""统一准备 assignment4 本地资源；默认复用已有数据。"""
+"""Prepare local resources for assignment 4, reusing existing data by default."""
 import argparse
 import gzip
 import json
